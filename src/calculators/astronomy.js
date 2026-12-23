@@ -9,7 +9,7 @@
  * Calculates:
  * - Sun, Earth (Sun + 180°) and Moon positions (high accuracy)
  * - All major planets: Mercury, Venus, Mars, Jupiter, Saturn, Uranus, Neptune, Pluto
- * - Lunar Nodes (True node by default: mean node + Meeus perturbation terms;
+ * - Lunar Nodes (True node by default, from the Moon's momentary orbit;
  *   mean node available via options.nodeType = 'mean')
  * - Ascendant and Midheaven from sidereal time
  */
@@ -109,6 +109,24 @@ export function calculateSunPosition(jd) {
     distance: ecl.dist * 149597870.7,
     R: ecl.dist
   };
+}
+
+/** Mean longitude of the Moon's ascending node (Meeus). */
+function meanNodeLongitude(jd) {
+  const T = julianCenturies(jd);
+  return normalizeAngle(125.0445479 - 1934.1362891 * T + 0.0020754 * T ** 2 + T ** 3 / 467441 - T ** 4 / 60616000);
+}
+
+/**
+ * True (osculating) node: where the plane of the Moon's momentary orbit crosses the ecliptic of date.
+ * A tone is only 0.026° wide, so a short perturbation series (off by up to 0.26°) gets the arrows wrong.
+ */
+function trueNodeLongitude(date) {
+  const state = Astronomy.GeoMoonState(date);
+  const rotation = Astronomy.Rotation_EQJ_ECT(date);
+  const r = Astronomy.RotateVector(rotation, new Astronomy.Vector(state.x, state.y, state.z, state.t));
+  const v = Astronomy.RotateVector(rotation, new Astronomy.Vector(state.vx, state.vy, state.vz, state.t));
+  return normalizeAngle(Math.atan2(r.y * v.z - r.z * v.y, r.x * v.z - r.z * v.x) * RAD_TO_DEG);
 }
 
 /**
@@ -249,7 +267,7 @@ export function calculateBirthPositions(year, month, day, hour = 12, timezone = 
   }
 
   // Create date for astronomy-engine
-  const date = new Date(Date.UTC(adjYear, adjMonth - 1, adjDay, Math.floor(adjHour), (adjHour % 1) * 60));
+  const date = new Date(Date.UTC(adjYear, adjMonth - 1, adjDay, 0, 0, 0, Math.round(adjHour * 3600000)));
   const jd = dateToJulianDay(adjYear, adjMonth, adjDay, adjHour);
 
   // Get positions using astronomy-engine
@@ -283,45 +301,14 @@ export function calculateBirthPositions(year, month, day, hour = 12, timezone = 
   const plutoVec = Astronomy.GeoVector('Pluto', date, true);
   const plutoEcl = Astronomy.Ecliptic(plutoVec);
 
-  // Calculate True North Node (used by Human Design)
-  // Mean Node + perturbation corrections from Meeus "Astronomical Algorithms"
-  const T = julianCenturies(jd);
-  const T2 = T * T;
-  const T3 = T2 * T;
-  const T4 = T3 * T;
-
-  // Mean longitude of Moon's ascending node
-  const meanNode = normalizeAngle(125.0445479 - 1934.1362891 * T + 0.0020754 * T2 + T3 / 467441 - T4 / 60616000);
-
-  // Calculate D, M, M', F for True Node perturbation terms
-  const D = normalizeAngle(297.8501921 + 445267.1114034 * T - 0.0018819 * T2 + T3 / 545868 - T4 / 113065000);
-  const M = normalizeAngle(357.5291092 + 35999.0502909 * T - 0.0001536 * T2 + T3 / 24490000);
-  const Mprime = normalizeAngle(134.9633964 + 477198.8675055 * T + 0.0087414 * T2 + T3 / 69699 - T4 / 14712000);
-  const F = normalizeAngle(93.2720950 + 483202.0175233 * T - 0.0036539 * T2 - T3 / 3526000 + T4 / 863310000);
-
-  // Convert to radians
-  const D_rad = D * DEG_TO_RAD;
-  const M_rad = M * DEG_TO_RAD;
-  const Mprime_rad = Mprime * DEG_TO_RAD;
-  const F_rad = F * DEG_TO_RAD;
-
-  // True Node correction terms (main perturbations)
-  let nodeCorrection = 0;
-  nodeCorrection += -1.4979 * Math.sin(2 * (D_rad - F_rad));
-  nodeCorrection += -0.1500 * Math.sin(M_rad);
-  nodeCorrection += -0.1226 * Math.sin(2 * D_rad);
-  nodeCorrection +=  0.1176 * Math.sin(2 * F_rad);
-  nodeCorrection += -0.0801 * Math.sin(2 * (Mprime_rad - F_rad));
-
-  const useMeanNode = options.nodeType === 'mean';
-  const northNodeLong = normalizeAngle(useMeanNode ? meanNode : meanNode + nodeCorrection);
+  const northNodeLong = options.nodeType === 'mean' ? meanNodeLongitude(jd) : trueNodeLongitude(date);
   const southNodeLong = normalizeAngle(northNodeLong + 180);
 
   const earthLong = normalizeAngle(sunEcl.elon + 180);
 
   const result = {
     julianDay: jd,
-    nodeType: useMeanNode ? 'mean' : 'true',
+    nodeType: options.nodeType === 'mean' ? 'mean' : 'true',
     sun: {
       longitude: sunEcl.elon,
       latitude: sunEcl.elat,
