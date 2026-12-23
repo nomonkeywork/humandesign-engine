@@ -1,6 +1,6 @@
 {
   "name": "humandesign-engine",
-  "version": "0.3.1",
+  "version": "0.3.2",
   "description": "Focused Human Design chart calculator with Dream Rave, bodygraph helpers and an MCP server.",
   "type": "module",
   "main": "src/index.js",
@@ -30,6 +30,7 @@
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.0.0",
+    "astronomia": "^4.3.1",
     "astronomy-engine": "^2.1.19"
   },
   "engines": {

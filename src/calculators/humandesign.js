@@ -416,19 +416,19 @@ export function calculateHumanDesign(birthDate, birthHour = 12, timezone = 0, op
 
   // Newton steps on the Sun's longitude, in UTC so the server's own time zone plays no part.
   const birthMs = Date.UTC(year, month - 1, day) + (birthHour - timezone) * 3600000;
-  const positionsAt = (ms) => {
+  const positionsAt = (ms, opts) => {
     const d = new Date(ms);
     const hour = (ms - Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate())) / 3600000;
-    return calculateBirthPositions(d.getUTCFullYear(), d.getUTCMonth() + 1, d.getUTCDate(), hour, 0, null, null, options);
+    return calculateBirthPositions(d.getUTCFullYear(), d.getUTCMonth() + 1, d.getUTCDate(), hour, 0, null, null, opts);
   };
   let designMs = birthMs - 89 * 86400000;
-  let designPos = positionsAt(designMs);
   for (let i = 0; i < 20; i++) {
-    const diff = ((designPos.sun.longitude - designSunTarget + 540) % 360) - 180;
+    // Only the Sun matters while searching; the mean node spares the costly true one.
+    const diff = ((positionsAt(designMs, { nodeType: 'mean' }).sun.longitude - designSunTarget + 540) % 360) - 180;
     if (Math.abs(diff) < 1e-6) break;
     designMs -= (diff / 0.9856) * 86400000;
-    designPos = positionsAt(designMs);
   }
+  const designPos = positionsAt(designMs, options);
   const designLocal = new Date(Math.round((designMs + timezone * 3600000) / 60000) * 60000).toISOString().slice(0, 16);
 
   // Build gate activations for all planets
