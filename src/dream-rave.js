@@ -62,7 +62,7 @@ const parts = (ms) => {
 };
 const moonAt = (ms) => {
   const p = parts(ms);
-  return calculateBirthPositions(p.year, p.month, p.day, p.hour, 0).moon.longitude;
+  return calculateBirthPositions(p.year, p.month, p.day, p.hour, 0, null, null, { nodeType: 'mean' }).moon.longitude;
 };
 
 /**

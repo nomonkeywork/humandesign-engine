@@ -15,6 +15,8 @@
  */
 
 import * as Astronomy from 'astronomy-engine';
+import { Moon } from 'astronomia/elp';
+import elpMppDe from 'astronomia/data/elpMppDe';
 
 // Constants
 const DEG_TO_RAD = Math.PI / 180;
@@ -117,16 +119,23 @@ function meanNodeLongitude(jd) {
   return normalizeAngle(125.0445479 - 1934.1362891 * T + 0.0020754 * T ** 2 + T ** 3 / 467441 - T ** 4 / 60616000);
 }
 
+const lunarTheory = new Moon(elpMppDe);
+
 /**
  * True (osculating) node: where the plane of the Moon's momentary orbit crosses the ecliptic of date.
- * A tone is only 0.026° wide, so a short perturbation series (off by up to 0.26°) gets the arrows wrong.
+ * A tone is only 0.026° wide and an error in the Moon's latitude counts elevenfold here, so the Moon comes
+ * from ELP/MPP02 (node within 0.0003° of Swiss Ephemeris) instead of astronomy-engine (0.005°).
  */
 function trueNodeLongitude(date) {
-  const state = Astronomy.GeoMoonState(date);
-  const rotation = Astronomy.Rotation_EQJ_ECT(date);
-  const r = Astronomy.RotateVector(rotation, new Astronomy.Vector(state.x, state.y, state.z, state.t));
-  const v = Astronomy.RotateVector(rotation, new Astronomy.Vector(state.vx, state.vy, state.vz, state.t));
-  return normalizeAngle(Math.atan2(r.y * v.z - r.z * v.y, r.x * v.z - r.z * v.x) * RAD_TO_DEG);
+  const time = Astronomy.MakeTime(date);
+  const rotation = Astronomy.CombineRotation(Astronomy.Rotation_ECL_EQJ(), Astronomy.Rotation_EQJ_ECT(time));
+  const moonAt = (days) => {
+    const { x, y, z } = lunarTheory.positionXYZ(2451545 + time.tt + days);
+    return Astronomy.RotateVector(rotation, new Astronomy.Vector(x, y, z, time));
+  };
+  const a = moonAt(-0.005);
+  const b = moonAt(0.005);
+  return normalizeAngle(Math.atan2(a.y * b.z - a.z * b.y, a.x * b.z - a.z * b.x) * RAD_TO_DEG);
 }
 
 /**

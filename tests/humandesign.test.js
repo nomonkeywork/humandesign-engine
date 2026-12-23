@@ -25,7 +25,7 @@ test('Variable: nodes and Design moment match Swiss Ephemeris closely enough for
     const ours = [gates.design.sun, gates.design.northNode, gates.personality.sun, gates.personality.northNode];
     ours.forEach((a, i) => {
       const off = Math.abs(((a.longitude - ref[i] + 540) % 360) - 180);
-      assert.ok(off < 0.006, `${date} #${i}: ${off.toFixed(4)}° off`);
+      assert.ok(off < 0.001, `${date} #${i}: ${off.toFixed(4)}° off`);
     });
   }
 });
