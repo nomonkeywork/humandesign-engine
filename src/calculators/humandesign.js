@@ -414,113 +414,22 @@ export function calculateHumanDesign(birthDate, birthHour = 12, timezone = 0, op
   const personalitySunLong = personalityPos.sun.longitude;
   const designSunTarget = (personalitySunLong - 88 + 360) % 360;
 
-  // Start with rough estimate: ~88-90 days before birth, same hour
-  let designDate = new Date(year, month - 1, day - 89);
-  let designYear = designDate.getFullYear();
-  let designMonth = designDate.getMonth() + 1;
-  let designDay = designDate.getDate();
-  let designHour = birthHour; // Will be refined to find exact moment
-
-  // Phase 1: Find the approximate day (within 1 day accuracy)
-  let designPos = null;
-  for (let iteration = 0; iteration < 20; iteration++) {
-    designPos = calculateBirthPositions(designYear, designMonth, designDay, 12, timezone, null, null, options);
-    const currentSunLong = designPos.sun.longitude;
-
-    let diff = currentSunLong - designSunTarget;
-    if (diff > 180) diff -= 360;
-    if (diff < -180) diff += 360;
-
-    // Within ~1 day (Sun moves ~1° per day)
-    if (Math.abs(diff) < 1.0) {
-      break;
-    }
-
-    // Adjust date based on how far off we are
-    const daysToAdjust = -Math.round(diff / 0.9856);
-    if (daysToAdjust === 0) {
-      if (diff > 0) designDay -= 1;
-      else designDay += 1;
-    } else {
-      designDay += daysToAdjust;
-    }
-
-    // Normalize the date
-    designDate = new Date(designYear, designMonth - 1, designDay);
-    designYear = designDate.getFullYear();
-    designMonth = designDate.getMonth() + 1;
-    designDay = designDate.getDate();
+  // Newton steps on the Sun's longitude, in UTC so the server's own time zone plays no part.
+  const birthMs = Date.UTC(year, month - 1, day) + (birthHour - timezone) * 3600000;
+  const positionsAt = (ms) => {
+    const d = new Date(ms);
+    const hour = (ms - Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate())) / 3600000;
+    return calculateBirthPositions(d.getUTCFullYear(), d.getUTCMonth() + 1, d.getUTCDate(), hour, 0, null, null, options);
+  };
+  let designMs = birthMs - 89 * 86400000;
+  let designPos = positionsAt(designMs);
+  for (let i = 0; i < 20; i++) {
+    const diff = ((designPos.sun.longitude - designSunTarget + 540) % 360) - 180;
+    if (Math.abs(diff) < 1e-6) break;
+    designMs -= (diff / 0.9856) * 86400000;
+    designPos = positionsAt(designMs);
   }
-
-  // Phase 2: Find the exact hour and minute using binary search
-  // Search across a 48-hour window centered on our best day estimate
-  // IMPORTANT: Keep base date fixed, only adjust via offsets
-  const baseYear = designYear;
-  const baseMonth = designMonth;
-  const baseDay = designDay;
-
-  let lowDayOffset = -1.0; // 1 day before our estimate
-  let highDayOffset = 1.0; // 1 day after our estimate
-  let bestOffset = 0;
-
-  for (let iteration = 0; iteration < 30; iteration++) {
-    const midDayOffset = (lowDayOffset + highDayOffset) / 2;
-
-    // Calculate date/time from day offset relative to FIXED base date
-    // Convert offset to hours from noon on base date
-    const totalHoursFromBaseNoon = midDayOffset * 24;
-
-    // Calculate actual date/time
-    let searchDate = new Date(baseYear, baseMonth - 1, baseDay, 12);
-    searchDate.setTime(searchDate.getTime() + totalHoursFromBaseNoon * 60 * 60 * 1000);
-
-    const searchYear = searchDate.getFullYear();
-    const searchMonth = searchDate.getMonth() + 1;
-    const searchDay = searchDate.getDate();
-    const searchHour = searchDate.getHours() + searchDate.getMinutes() / 60;
-
-    designPos = calculateBirthPositions(searchYear, searchMonth, searchDay, searchHour, timezone, null, null, options);
-    const currentSunLong = designPos.sun.longitude;
-
-    let diff = currentSunLong - designSunTarget;
-    if (diff > 180) diff -= 360;
-    if (diff < -180) diff += 360;
-
-    // Within 0.001° accuracy (about 1.4 minutes of time)
-    if (Math.abs(diff) < 0.001) {
-      designYear = searchYear;
-      designMonth = searchMonth;
-      designDay = searchDay;
-      designHour = searchHour;
-      break;
-    }
-
-    // Binary search: adjust search range
-    // If diff > 0, Sun is ahead of target, need to go back in time (lower offset)
-    // If diff < 0, Sun is behind target, need to go forward in time (higher offset)
-    if (diff > 0) {
-      highDayOffset = midDayOffset;
-    } else {
-      lowDayOffset = midDayOffset;
-    }
-
-    // Track best offset for final result if we don't converge
-    bestOffset = midDayOffset;
-  }
-
-  // If loop completed without break, use best offset to set final values
-  if (designYear === baseYear && designMonth === baseMonth && designDay === baseDay) {
-    const totalHoursFromBaseNoon = bestOffset * 24;
-    let finalDate = new Date(baseYear, baseMonth - 1, baseDay, 12);
-    finalDate.setTime(finalDate.getTime() + totalHoursFromBaseNoon * 60 * 60 * 1000);
-    designYear = finalDate.getFullYear();
-    designMonth = finalDate.getMonth() + 1;
-    designDay = finalDate.getDate();
-    designHour = finalDate.getHours() + finalDate.getMinutes() / 60;
-  }
-
-  // Final calculation at the exact Design moment
-  designPos = calculateBirthPositions(designYear, designMonth, designDay, designHour, timezone, null, null, options);
+  const designLocal = new Date(Math.round((designMs + timezone * 3600000) / 60000) * 60000).toISOString().slice(0, 16);
 
   // Build gate activations for all planets
   const personalityGates = {
@@ -719,16 +628,9 @@ export function calculateHumanDesign(birthDate, birthHour = 12, timezone = 0, op
         pluto: personalityPos.pluto
       },
       design: {
-        date: `${designYear}-${String(designMonth).padStart(2, '0')}-${String(designDay).padStart(2, '0')}`,
-        // Local time (birth timezone) of the exact 88°-solar-arc moment.
-        // Round to whole minutes first so 59.7' carries into the hour
-        // instead of printing ":60".
-        dateTime: (() => {
-          const totalMinutes = Math.round(designHour * 60);
-          const hh = Math.floor(totalMinutes / 60) % 24;
-          const mm = totalMinutes % 60;
-          return `${designYear}-${String(designMonth).padStart(2, '0')}-${String(designDay).padStart(2, '0')}T${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}`;
-        })(),
+        // Local time (birth timezone) of the exact 88°-solar-arc moment, rounded to the minute.
+        date: designLocal.slice(0, 10),
+        dateTime: designLocal,
         sun: designPos.sun,
         earth: designPos.earth,
         moon: designPos.moon,
